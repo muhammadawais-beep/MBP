@@ -13,6 +13,10 @@ return new class extends Migration
     {
         Schema::create('delivery_order_items', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('delivery_order_id')->constrained('delivery_orders')->cascadeOnDelete();
+            $table->foreignId('product_id')->constrained('products');
+            $table->decimal('quantity', 10, 2);
+            $table->decimal('unit_price', 10, 2);
             $table->timestamps();
         });
     }

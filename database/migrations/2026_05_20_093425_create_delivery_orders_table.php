@@ -13,6 +13,12 @@ return new class extends Migration
     {
         Schema::create('delivery_orders', function (Blueprint $table) {
             $table->id();
+            $table->string('do_number')->unique();
+            $table->foreignId('customer_id')->constrained('customers');
+            $table->foreignId('user_id')->constrained('users');
+            $table->date('delivery_date');
+            $table->enum('status', ['draft', 'approved', 'delivered', 'cancelled'])->default('draft');
+            $table->text('notes')->nullable();
             $table->timestamps();
         });
     }

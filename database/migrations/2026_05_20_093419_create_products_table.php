@@ -13,7 +13,15 @@ return new class extends Migration
     {
         Schema::create('products', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('category_id')->constrained('categories');
+            $table->foreignId('unit_id')->constrained('units');
+            $table->string('name');
+            $table->text('description')->nullable();
+            $table->string('sku')->unique()->nullable();
+            $table->decimal('unit_price', 10, 2)->default(0);
+            $table->integer('reorder_level')->default(10);
             $table->timestamps();
+            $table->softDeletes();
         });
     }
 

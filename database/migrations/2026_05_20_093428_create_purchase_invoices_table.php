@@ -13,6 +13,16 @@ return new class extends Migration
     {
         Schema::create('purchase_invoices', function (Blueprint $table) {
             $table->id();
+            $table->string('invoice_number')->unique();
+            $table->foreignId('goods_received_note_id')->constrained('goods_received_notes');
+            $table->foreignId('supplier_id')->constrained('suppliers');
+            $table->date('invoice_date');
+            $table->date('due_date')->nullable();
+            $table->decimal('subtotal', 12, 2)->default(0);
+            $table->decimal('tax_amount', 12, 2)->default(0);
+            $table->decimal('total_amount', 12, 2)->default(0);
+            $table->enum('status', ['unpaid', 'partial', 'paid'])->default('unpaid');
+            $table->text('notes')->nullable();
             $table->timestamps();
         });
     }

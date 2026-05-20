@@ -13,6 +13,15 @@ return new class extends Migration
     {
         Schema::create('inventory_transactions', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('product_id')->constrained('products');
+            $table->enum('transaction_type', ['purchase', 'sale', 'adjustment']);
+            $table->string('reference_type')->nullable();
+            $table->unsignedBigInteger('reference_id')->nullable();
+            $table->decimal('quantity', 10, 2);
+            $table->decimal('unit_cost', 10, 2)->default(0);
+            $table->decimal('balance_quantity', 10, 2)->default(0);
+            $table->date('transaction_date');
+            $table->text('notes')->nullable();
             $table->timestamps();
         });
     }

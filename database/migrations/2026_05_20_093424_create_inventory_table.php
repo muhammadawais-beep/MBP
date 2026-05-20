@@ -13,6 +13,10 @@ return new class extends Migration
     {
         Schema::create('inventory', function (Blueprint $table) {
             $table->id();
+            $table->foreignId('product_id')->unique()->constrained('products');
+            $table->decimal('quantity_on_hand', 10, 2)->default(0);
+            $table->decimal('quantity_reserved', 10, 2)->default(0);
+            $table->timestamp('last_updated')->nullable();
             $table->timestamps();
         });
     }

@@ -13,6 +13,13 @@ return new class extends Migration
     {
         Schema::create('payments', function (Blueprint $table) {
             $table->id();
+            $table->enum('payment_type', ['purchase', 'sale']);
+            $table->unsignedBigInteger('invoice_id');
+            $table->decimal('amount', 12, 2);
+            $table->date('payment_date');
+            $table->enum('payment_method', ['cash', 'bank_transfer', 'cheque'])->default('cash');
+            $table->string('reference_number')->nullable();
+            $table->text('notes')->nullable();
             $table->timestamps();
         });
     }

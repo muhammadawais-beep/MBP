@@ -13,6 +13,13 @@ return new class extends Migration
     {
         Schema::create('goods_received_notes', function (Blueprint $table) {
             $table->id();
+            $table->string('grn_number')->unique();
+            $table->foreignId('purchase_order_id')->constrained('purchase_orders');
+            $table->foreignId('supplier_id')->constrained('suppliers');
+            $table->foreignId('user_id')->constrained('users');
+            $table->date('received_date');
+            $table->enum('status', ['draft', 'confirmed'])->default('draft');
+            $table->text('notes')->nullable();
             $table->timestamps();
         });
     }
