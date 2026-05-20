@@ -145,6 +145,19 @@ class DeliveryOrderController extends Controller
         return back()->with('success', 'Delivery Order approved successfully.');
     }
 
+    public function cancel(Request $request, $id)
+    {
+        $deliveryOrder = DeliveryOrder::findOrFail($id);
+
+        if (in_array($deliveryOrder->status, ['delivered', 'cancelled'])) {
+            return back()->with('error', 'This delivery order cannot be cancelled.');
+        }
+
+        $deliveryOrder->update(['status' => 'cancelled']);
+
+        return back()->with('success', 'Delivery Order cancelled.');
+    }
+
     public function deliver(Request $request, $id)
     {
         $deliveryOrder = DeliveryOrder::with('items.product.inventory')->findOrFail($id);

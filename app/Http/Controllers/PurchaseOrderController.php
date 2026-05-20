@@ -145,4 +145,17 @@ class PurchaseOrderController extends Controller
 
         return back()->with('success', 'Purchase Order approved successfully.');
     }
+
+    public function cancel(Request $request, $id)
+    {
+        $purchaseOrder = PurchaseOrder::findOrFail($id);
+
+        if (in_array($purchaseOrder->status, ['received', 'cancelled'])) {
+            return back()->with('error', 'This purchase order cannot be cancelled.');
+        }
+
+        $purchaseOrder->update(['status' => 'cancelled']);
+
+        return back()->with('success', 'Purchase Order cancelled.');
+    }
 }

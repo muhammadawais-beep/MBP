@@ -1,6 +1,7 @@
 @extends('layouts.app')
 @section('title', 'Purchase Invoice - ' . $purchaseInvoice->invoice_number)
 @section('content')
+@php $payments = $purchaseInvoice->payments; @endphp
 <div class="row g-3">
 <div class="col-md-8">
 <div class="card mb-3">
@@ -26,7 +27,7 @@
 
         <table class="table table-sm table-bordered">
             <thead class="table-light">
-                <tr><th>Product</th><th class="text-end">Received</th><th class="text-end">Unit Price</th><th class="text-end">Subtotal</th></tr>
+                <tr><th>Product</th><th class="text-end">Received Qty</th><th class="text-end">Unit Price</th><th class="text-end">Subtotal</th></tr>
             </thead>
             <tbody>
                 @foreach($purchaseInvoice->goodsReceivedNote->items as $item)
@@ -68,12 +69,12 @@
 <div class="card mb-3">
     <div class="card-header">Payment Status</div>
     <div class="card-body">
+        @php $totalPaid = $payments->sum('amount'); $remaining = $purchaseInvoice->total_amount - $totalPaid; @endphp
         <div class="mb-2">
             <span class="badge fs-6 bg-{{ $purchaseInvoice->status === 'paid' ? 'success' : ($purchaseInvoice->status === 'partial' ? 'warning' : 'danger') }}">
                 {{ strtoupper($purchaseInvoice->status) }}
             </span>
         </div>
-        @php $totalPaid = $payments->sum('amount'); $remaining = $purchaseInvoice->total_amount - $totalPaid; @endphp
         <div class="small text-muted">Total: RM {{ number_format($purchaseInvoice->total_amount, 2) }}</div>
         <div class="small text-success">Paid: RM {{ number_format($totalPaid, 2) }}</div>
         <div class="small text-danger">Remaining: RM {{ number_format($remaining, 2) }}</div>
@@ -88,7 +89,7 @@
             @csrf
             <div class="mb-2">
                 <label class="form-label small fw-medium">Amount (RM)</label>
-                <input type="number" name="amount" class="form-control form-control-sm" step="0.01" min="0.01" max="{{ $remaining }}" value="{{ number_format($remaining, 2) }}" required>
+                <input type="number" name="amount" class="form-control form-control-sm" step="0.01" min="0.01" value="{{ number_format($remaining, 2) }}" required>
             </div>
             <div class="mb-2">
                 <label class="form-label small fw-medium">Payment Date</label>
