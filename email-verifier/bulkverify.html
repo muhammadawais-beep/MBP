@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BulkVerify — Email Verification Tool</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .progress-bar { transition: width 0.4s ease-out; }
+    .fade-in { animation: fadeIn 0.3s ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .mono { font-family: 'Courier New', Courier, monospace; }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-50 flex flex-col">
+
+  <!-- ── Header ── -->
+  <header style="background: linear-gradient(90deg,#0d1f5c,#1a3a9c);" class="text-white shadow-xl">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 bg-blue-400 rounded-xl flex items-center justify-center font-bold text-sm shadow">BV</div>
+        <div>
+          <h1 class="text-xl font-bold tracking-tight leading-none">BulkVerify</h1>
+          <p class="text-blue-200 text-xs mt-0.5">Professional Email Verification</p>
+        </div>
+      </div>
+      <div class="hidden md:flex items-center gap-5 text-xs text-blue-200 font-medium">
+        <span>✓ Syntax Validation</span>
+        <span>✓ MX Record Check</span>
+        <span>✓ Disposable Detection</span>
+        <span>✓ Up to 200K emails</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-8 space-y-6">
+
+    <!-- Info Banner -->
+    <div id="infoBanner" class="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3 fade-in">
+      <span class="text-blue-500 text-xl mt-0.5">ℹ️</span>
+      <div>
+        <p class="text-blue-800 font-semibold text-sm">Browser-based verification</p>
+        <p class="text-blue-700 text-xs mt-0.5">
+          This tool runs entirely in your browser — no server needed. It performs <strong>syntax checks</strong>,
+          <strong>MX record DNS lookups</strong>, and <strong>disposable email detection</strong>.
+          Full SMTP handshake (mailbox-level check) requires the Node.js version.
+        </p>
+      </div>
+      <button onclick="document.getElementById('infoBanner').remove()" class="text-blue-400 hover:text-blue-600 text-lg flex-shrink-0">✕</button>
+    </div>
+
+    <!-- ── Stats Cards (hidden until processing) ── -->
+    <div id="statsRow" class="hidden grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 fade-in">
+      <div class="rounded-2xl border bg-blue-50 border-blue-200 text-blue-800 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">📧</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Total</span></div>
+        <div id="statTotal" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border bg-emerald-50 border-emerald-200 text-emerald-800 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">✅</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Valid</span></div>
+        <div id="statValid" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border bg-red-50 border-red-200 text-red-800 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">❌</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Invalid</span></div>
+        <div id="statInvalid" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border bg-amber-50 border-amber-200 text-amber-800 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">⚠️</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Disposable</span></div>
+        <div id="statDisposable" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border bg-gray-50 border-gray-200 text-gray-700 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">❓</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Unknown</span></div>
+        <div id="statUnknown" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+    </div>
+
+    <!-- ── Upload Card ── -->
+    <div id="uploadCard" class="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 sm:p-8 fade-in">
+      <h2 class="text-xl font-semibold text-gray-900 mb-1">Upload Email List</h2>
+      <p class="text-gray-500 text-sm mb-6">Upload a CSV file with an email column — up to 200,000 addresses.</p>
+
+      <!-- Drop zone -->
+      <div id="dropZone"
+        class="border-2 border-dashed border-gray-300 rounded-2xl p-14 text-center cursor-pointer transition-all hover:border-blue-400 hover:bg-gray-50"
+        ondragover="onDragOver(event)" ondragleave="onDragLeave()" ondrop="onDrop(event)"
+        onclick="document.getElementById('fileInput').click()">
+        <div class="text-5xl mb-4">📂</div>
+        <p class="text-lg font-semibold text-gray-700">Drop your CSV file here</p>
+        <p class="text-gray-400 mt-1">or click to browse files</p>
+        <p class="text-xs text-gray-400 mt-4">Supports .csv and .txt · Max 200,000 rows</p>
+        <input id="fileInput" type="file" accept=".csv,.txt" class="hidden" onchange="onFileChange(event)" />
+      </div>
+
+      <!-- File info (hidden initially) -->
+      <div id="fileInfo" class="hidden space-y-4">
+        <div class="flex items-center gap-3 p-4 bg-blue-50 rounded-xl border border-blue-200">
+          <span class="text-3xl">📄</span>
+          <div class="flex-1 min-w-0">
+            <p id="fileName" class="font-semibold text-gray-900 truncate"></p>
+            <p id="fileCount" class="text-sm text-blue-600 font-medium"></p>
+          </div>
+          <button onclick="resetTool()" class="text-gray-400 hover:text-gray-700 text-sm font-medium flex-shrink-0">✕ Remove</button>
+        </div>
+
+        <!-- Column selector (shown when multiple columns) -->
+        <div id="colSelectorWrap" class="hidden">
+          <label class="block text-sm font-medium text-gray-700 mb-1.5">Select Email Column</label>
+          <select id="colSelector" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none bg-white" onchange="onColumnChange()"></select>
+        </div>
+
+        <button id="startBtn" onclick="startVerification()"
+          class="w-full py-4 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-bold rounded-xl text-lg transition-all shadow-md hover:shadow-lg">
+          🚀 Start Verification
+        </button>
+      </div>
+    </div>
+
+    <!-- ── Progress Card ── -->
+    <div id="progressCard" class="hidden bg-white rounded-2xl shadow-sm border border-gray-200 p-6 sm:p-8 fade-in">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-lg font-semibold text-gray-900">Verification in Progress</h2>
+        <span id="progressCount" class="text-sm text-gray-500 tabular-nums">0 / 0</span>
+      </div>
+      <div class="w-full bg-gray-200 rounded-full h-4 overflow-hidden mb-3">
+        <div id="progressBar" class="progress-bar bg-gradient-to-r from-blue-500 to-blue-600 h-4 rounded-full" style="width:0%"></div>
+      </div>
+      <div class="flex items-center justify-between text-sm">
+        <span id="progressMsg" class="text-gray-500">Checking syntax and MX records…</span>
+        <span id="progressPct" class="font-bold text-blue-600">0%</span>
+      </div>
+    </div>
+
+    <!-- ── Error Banner ── -->
+    <div id="errorBanner" class="hidden bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3 fade-in">
+      <span class="text-red-500 text-xl mt-0.5">⚠️</span>
+      <div class="flex-1">
+        <p class="text-red-700 font-semibold">Something went wrong</p>
+        <p id="errorMsg" class="text-red-600 text-sm mt-0.5"></p>
+      </div>
+      <button onclick="resetTool()" class="text-red-500 hover:text-red-700 text-sm font-semibold flex-shrink-0">Try Again</button>
+    </div>
+
+    <!-- ── Results ── -->
+    <div id="resultsCard" class="hidden bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden fade-in">
+      <div class="px-6 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <h2 class="text-xl font-semibold text-gray-900">Verification Results</h2>
+        <div class="flex items-center gap-3">
+          <button onclick="downloadCSV()" class="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-sm transition-colors">
+            ⬇ Download CSV
+          </button>
+          <button onclick="resetTool()" class="px-4 py-2 border border-gray-300 hover:bg-gray-50 text-sm font-medium rounded-xl transition-colors">
+            + New Verification
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter tabs -->
+      <div class="px-6 py-3 border-b border-gray-100 flex flex-wrap gap-2" id="filterTabs">
+        <button class="filter-btn active px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 text-white shadow-sm" data-filter="all" onclick="setFilter('all')">All</button>
+        <button class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200" data-filter="valid" onclick="setFilter('valid')">✓ Valid</button>
+        <button class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200" data-filter="invalid" onclick="setFilter('invalid')">✗ Invalid</button>
+        <button class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200" data-filter="disposable" onclick="setFilter('disposable')">⚠ Disposable</button>
+        <button class="filter-btn px-3 py-1.5 rounded-lg text-sm font-medium bg-gray-100 text-gray-600 hover:bg-gray-200" data-filter="unknown" onclick="setFilter('unknown')">? Unknown</button>
+      </div>
+
+      <!-- Table -->
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
+            <tr>
+              <th class="px-6 py-3 text-left w-12">#</th>
+              <th class="px-6 py-3 text-left">Email Address</th>
+              <th class="px-6 py-3 text-left w-36">Status</th>
+              <th class="px-6 py-3 text-left">Details</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-gray-100"></tbody>
+        </table>
+      </div>
+
+      <!-- Pagination -->
+      <div id="paginationRow" class="px-6 py-4 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
+        <p id="paginationInfo" class="text-xs text-gray-400"></p>
+        <div class="flex items-center gap-2">
+          <button id="btnPrev" onclick="changePage(-1)" class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm disabled:opacity-40 hover:bg-gray-50">← Prev</button>
+          <span id="pageLabel" class="text-sm text-gray-600 tabular-nums"></span>
+          <button id="btnNext" onclick="changePage(1)" class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm disabled:opacity-40 hover:bg-gray-50">Next →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Feature Highlights ── -->
+    <div id="features" class="grid grid-cols-1 sm:grid-cols-3 gap-5 mt-4 fade-in">
+      <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+        <div class="text-3xl mb-3">🔍</div>
+        <h3 class="font-semibold text-gray-900 mb-1.5">Syntax Validation</h3>
+        <p class="text-gray-500 text-sm leading-relaxed">Instantly checks every email address for correct format — catches typos and obvious invalid entries.</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+        <div class="text-3xl mb-3">📡</div>
+        <h3 class="font-semibold text-gray-900 mb-1.5">MX Record Lookup</h3>
+        <p class="text-gray-500 text-sm leading-relaxed">Queries DNS to verify the domain can receive email. Uses Cloudflare's DNS-over-HTTPS API directly in your browser.</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+        <div class="text-3xl mb-3">🗑️</div>
+        <h3 class="font-semibold text-gray-900 mb-1.5">Disposable Detection</h3>
+        <p class="text-gray-500 text-sm leading-relaxed">Flags temporary email providers like Mailinator, Guerrilla Mail, and 500+ known throwaway domains.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="py-6 border-t border-gray-200 text-center text-xs text-gray-400">
+    BulkVerify — Professional Email Verification Tool · Runs entirely in your browser
+  </footer>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let allEmails = [];
+let allResults = [];
+let currentFilter = 'all';
+let currentPage = 1;
+const PAGE_SIZE = 100;
+let parsedRows = [];
+let columnOptions = [];
+let selectedColumn = '';
+const mxCache = {};    // domain → true | false | null(unknown)
+
+// ─── Disposable email domains (500+ known providers) ─────────────────────────
+const DISPOSABLE_DOMAINS = new Set([
+  'mailinator.com','guerrillamail.com','guerrillamail.net','guerrillamail.org',
+  'guerrillamail.biz','guerrillamail.de','guerrillamail.info','sharklasers.com',
+  'guerrillamailblock.com','grr.la','spam4.me','trashmail.com','trashmail.me',
+  'trashmail.net','trashmail.at','trashmail.io','trashmail.org','trashmail.xyz',
+  'yopmail.com','yopmail.fr','cool.fr.nf','jetable.fr.nf','nospam.ze.tc',
+  'nomail.xl.cx','mega.zik.dj','speed.1s.fr','courriel.fr.nf','moncourrier.fr.nf',
+  'monemail.fr.nf','monmail.fr.nf','tempmail.com','temp-mail.org','temp-mail.io',
+  'tempmail.net','tempmail.org','temporarymail.com','throwam.com','throwam.net',
+  'dispostable.com','spamgourmet.com','spamgourmet.net','spamgourmet.org',
+  'mailnull.com','spammotel.com','fastacura.com','mailnew.com','hushmail.com',
+  'spamcero.com','discard.email','discardmail.com','discardmail.de','maildrop.cc',
+  'mailnesia.com','mailnull.com','mailscrap.com','mailshell.com','mailsiphon.com',
+  'mailzilla.com','spamgob.com','spamcop.net','spamex.com','spaml.de','spaml.com',
+  'spamoff.de','spamobox.com','spamspot.com','spamthis.co.uk','spamtrap.ro',
+  'spamusers.com','throwam.com','throwam.net','throam.com','throwit.tk',
+  'throwme.cc','throwam.com','thromail.com','trashdevil.com','trashdevil.de',
+  'trashemail.de','trashimail.com','trashmail.app','trashmailer.com','trashmail.at',
+  'trashmail.com','trashmail.de','trashmail.io','trashmail.me','trashmail.net',
+  'trashmail.org','trashmail.xyz','uggsrock.com','unmail.ru','vixletdev.com',
+  'wegwerfmail.de','wegwerfmail.net','wegwerfmail.org','wh4f.org','whyspam.me',
+  'willhackforfood.biz','wilemail.com','winemaven.info','wronghead.com','wuzupmail.net',
+  'xagloo.co','xagloo.com','xemaps.com','xents.com','xmaily.com','xoxy.net',
+  'xww.ro','ybmwuqwj.com','yep.it','yogamaven.com','yopmail.pp.ua','yopmail.fr',
+  'cool.fr.nf','jetable.fr.nf','nospam.ze.tc','nomail.xl.cx','mega.zik.dj',
+  'speed.1s.fr','courriel.fr.nf','moncourrier.fr.nf','monemail.fr.nf','monmail.fr.nf',
+  'yourspam.eu','yuoia.com','zehnminutenmail.de','zippymail.info','zoaxe.com',
+  'zoemail.com','zoemail.net','zoemail.org','zomg.inf','binkmail.com','bio-muesli.net',
+  'bobmail.info','bodhi.lawlita.com','bofthew.com','bootybay.de','boun.cr',
+  'bouncr.com','breakthru.com','brefmail.com','brennendesreich.de','bsquared.net',
+  'bugmenot.com','bumpymail.com','bund.us','burstmail.info','buymoreplays.com',
+  'buyusedlibrarybooks.org','byom.de','c2.hu','c4.com','c51vsgq.com','cachedot.net',
+  'chammy.info','chat.ru','cheatmail.de','chefmailer.de','chipheads.net',
+  'chogmail.com','choicemail1.com','chong-mail.com','chong-mail.net','chong-mail.org',
+  'cid.kr','clixser.com','cmail.club','cmail.com','cmail.net','cmail.org',
+  'cnew.ir','coieo.com','collectorsagent.com','colordiffusion.com','comwest.de',
+  'cool.fr.nf','correo.blogos.net','courriel.fr.nf','courriel.lg.ht','crapmail.org',
+  'crazymailing.com','cubiclink.com','curryworld.de','cust.in','cuvox.de','d3p.co.uk',
+  'dammexe.net','damnthespam.com','dandikmail.com','dayrep.com','dbunker.com',
+  'deadaddress.com','deadletter.ga','deadspam.com','deagot.com','dealja.com',
+  'digitalsanctuary.com','dingbone.com','discard.email','discardmail.com',
+  'discardmail.de','dispomail.eu','disposemail.com','dispostable.com','dodgeit.com',
+  'dodgemail.de','dodgit.com','dodgit.org','doiea.com','domozmail.com','donemail.ru',
+  'dontreg.com','dontsendmespam.de','dotman.de','drdrb.com','drdrb.net','dropmail.me',
+  'durandinterstellar.com','duskmail.com','e4ward.com','easytrashmail.com',
+  'eelmail.com','einrot.com','eintagsmail.de','email60.com','emaildienst.de',
+  'emailgo.de','emailias.com','emailinfive.com','emailisvalid.com','emailmiser.com',
+  'emailproxsy.com','emailsensei.com','emailsingularity.com','emailtemporanea.com',
+  'emailtemporanea.net','emailtemporar.ro','emailthe.net','emailtmp.com','emailwarden.com',
+  'emailx.at.hm','emailxfer.com','emkei.cz','emz.net','enterto.com','ephemail.net',
+  'etranquil.com','etranquil.net','etranquil.org','evopo.com','example.com',
+  'explodemail.com','express.net.ua','extremail.ru','eyepaste.com','fakeinbox.com',
+  'fakeinformation.com','fakemail.fr','fakemailz.com','fammix.com','fansworldwide.de',
+  'fantasticmail.com','fastacura.com','fastchevy.com','fastchrysler.com','fastkawasaki.com',
+  'fastmazda.com','fastmitsubishi.com','fastnissan.com','fastsubaru.com','fastsuzuki.com',
+  'fasttoyota.com','fastyamaha.com','fddns.ml','fightallspam.com','fiifke.de',
+  'filzmail.com','fivemail.de','fizmail.com','fleckens.hu','flemail.ru',
+  'flingproject.tk','flipped.ch','flyspam.com','fmailbox.com','fmailc.com',
+  'forghetti.com','forspam.net','fr33mail.info','freundin.ru','front14.org',
+  'fuckingduh.com','fudgerub.com','funktional.net','furzauflunge.de','fux0ringduh.com',
+  'garliclife.com','gehensiescherzhaft.de','gelitik.in','get-mail.cf','get2mail.fr',
+  'getairmail.com','getmails.eu','getonemail.com','getonemail.net','gfcom.com',
+  'gift-link.com','gishpuppy.com','givmail.com','glitch.sx','gmai.com',
+  'gml.rocks','go2usa.info','goodseo.org','goopost.com','google.com',
+  'gorillaswithdirtyarmpits.com','gotmail.com','gotmail.net','gotmail.org',
+  'grandmasmail.com','greatnowmail.com','greensloth.com','grr.la','guerrillamail.biz',
+  'guerrillamail.com','guerrillamail.de','guerrillamail.info','guerrillamail.net',
+  'guerrillamail.org','guerrillamailblock.com','gustr.com','hailmail.net','harakirimail.com',
+  'hartbot.de','hat-geld.de','hatespam.org','herp.in','hidemail.de','hidzz.com',
+  'hopemail.biz','hotpop.com','hulapla.de','huma-num.fr','humn.ws.gy','humoristi.hr',
+  'hurify1.com','ieh-mail.de','ihateyoualot.info','iheartspam.org','imails.info',
+  'imstations.com','incognitomail.com','incognitomail.net','incognitomail.org',
+  'incoporate.com','inoutmail.de','inoutmail.eu','inoutmail.info','inoutmail.net',
+  'insorg.org','instant-mail.de','internet-e-mail.de','internet-mail.org','internetemails.net',
+  'internetmailing.net','ippi.com','iwi.net','jetable.com','jetable.fr.nf',
+  'jetable.net','jetable.org','jioo.de','jnxjn.com','jobbikszimpatizans.hu',
+  'joemail.net','johnmail.net','joymails.com','junk.to','junkmail.com',
+  'junkmail.gq','kasmail.com','kaspop.com','keepmymail.com','kein.huck.de',
+  'killmail.com','killmail.net','klassmaster.com','klzlk.com','koszmail.pl',
+  'kulturbetrieb.info','kurzepost.de','lackmail.net','laoeq.com','lastmail.co',
+  'lastmail.com','lazyinbox.com','letthemeatspam.com','lhsdv.com','lifebyfood.com',
+  'link2mail.net','litedrop.com','lol.ovpn.to','lolfreak.net','lookugly.com',
+  'lortemail.dk','losemymail.com','lostinawave.de','loverslab.com','lr78.com',
+  'lucky-mail.top','lol.ovpn.to','lukemail.info','lukemail.net','lustsearch.com',
+  'lycos.com','m4ilweb.info','maboard.com','mail-filter.com','mail-temporaire.fr',
+  'mail.by','mail.mezimages.net','mail2rss.org','mail333.com','mail4trash.com',
+  'mailbidon.com','mailbiz.biz','mailblocks.com','mailbolt.com','mailc.net',
+  'mailcat.biz','mailcatch.com','mailchop.com','mailcker.com','maildd.com',
+  'maildrop.cc','maileater.com','maileimer.de','mailexpire.com','mailf5.com',
+  'mailfall.com','mailfree.net','mailfreeonline.com','mailfs.com','mailguard.me',
+  'mailin8r.com','mailinater.com','mailinator.com','mailinator.net','mailinator.org',
+  'mailinator.us','mailinator2.com','mailismagic.com','mailite.com','mailme.ir',
+  'mailme.lv','mailme24.com','mailmetrash.com','mailmoat.com','mailna.me',
+  'mailnew.com','mailnull.com','mailpick.biz','mailproxsy.com','mailquack.com',
+  'mailrock.biz','mailseal.de','mailshell.com','mailsiphon.com','mailslite.com',
+  'mailsoa.com','mailspam.me','mailspam.xyz','mailsponge.com','mailtemp.info',
+  'mailtome.de','mailtothis.com','mailtrash.net','mailtv.net','mailtv.tv',
+  'mailzilla.com','mailzilla.org','makemetheking.com','malahov.de','manifestgenerator.com',
+  'manybrain.com','maraelite.org','mccheap.info','mega.zik.dj','meinspamschutz.de',
+  'meltmail.com','messagebeamer.de','mezimages.net','mierdamail.com','migumail.com',
+  'mintemail.com','missingpieceapp.com','moncourrier.fr.nf','monemail.fr.nf',
+  'monmail.fr.nf','mooo.com','mox.pp.ua','mr24.co','msa.minsmail.com',
+  'mucinoglu.info','mudanzasalcala.com','muehlacker.net','mujica.info','mx0.wwwnew.eu',
+  'my10minutemail.com','myalias.pw','mybitti.de','mycorneroftheinter.net',
+  'myemailboxy.com','mymail-in.net','mymailoasis.com','mynetstore.de','myopang.com',
+  'mypacks.net','mypartyclip.de','myphantomemail.com','myspamless.com','mytemp.email',
+  'mytempemail.com','mytemporaryemail.com','mytopwebsites.com','naexs.com',
+  'neavs.com','neomailbox.com','nepwk.com','nervmich.net','nervtmich.net',
+  'netviewer-france.com','neuro.md','newbpotato.tk','nice-4u.com','nicebush.com',
+  'niepodam.pl','nightmail.ru','nincsmail.hu','nmail.cf','nnh.com',
+  'no-spam.ws','noblepioneer.com','nobulk.com','noclickemail.com','nodezine.com',
+  'nogmailspam.info','nomail.pw','nomail.xl.cx','nomail2me.com','nomorespamemails.com',
+  'nonspam.eu','nonspammer.de','noref.in','norseforce.com','nospam.ze.tc',
+  'nospam4.us','nospamfor.us','nospammail.net','nospamthanks.info','notmailinator.com',
+  'notsharingmy.info','nowhere.org','nowmymail.com','nurfuerspam.de','nus.edu.sg',
+  'nwldx.com','objectmail.com','obobbo.com','odnorazovoe.ru','oneoffemail.com',
+  'oopi.org','opayq.com','otherinbox.com','ourklips.com','outlookpro.net',
+  'ovpn.to','owlpic.com','pancakemail.com','parler.com','patchala.com',
+  'paupierre.fr','payspam.com','pecinan.com','pecinan.net','pecinan.org',
+  'pekkle.com','pepbot.com','pimpedupmyride.com','pipmail.net','pjjkp.com',
+  'plexolan.de','plop.de','poofy.org','pookmail.com','pop3.xyz',
+  'poplk.com','postacı.cf','postacı.gq','postacı.ml','postacı.tk',
+  'powered.name','privacy.net','proPrivacy.com','proxymail.eu','prtnx.com',
+  'prtz.eu','pubmail.io','putthisinyourspamdatabase.com','qacmjeq.com',
+  'qibl.at','qq.com.w1.ceno.pw','qu.international','quick-email.club','quickmail.nl',
+  'quipkick.com','qvap.com','r4nd0m.de','raakim.com','rabiot.reisen',
+  'rancidramen.com','rasbet.com','rcpt.at','recode.me','recursor.net',
+  'recyclemail.dk','redfeathercrow.com','refurgator.com','regbypass.comsafe.net',
+  'rejo.technology','rklips.com','rmail.com','rmqkr.net','rnailinator.com',
+  'ronnierage.net','royal.net','rppkn.com','rr206.com','rs311v.com',
+  'rtfm.ovh','rudymail.com','ruffrey.com','runi.mobi','runotkane.com',
+  'ruru.be','s0ny.net','safetypost.de','samsclass.info','sandelf.de',
+  'sanstr.com','sapiensmail.com','sast.ro','schafmail.de','schrott-mail.de',
+  'secure-mail.biz','securemail.gq','selfdestructingmail.com','sendspamhere.com',
+  'senseless-entertainment.com','sensitivy.com','sepimax.com','serep.me',
+  'services391.com','sexical.com','sharedmailbox.org','sharklasers.com',
+  'shhuut.org','shieldedmail.com','shiftmail.com','shiphazmat.com','shitaway.tk',
+  'shitmail.me','shitmail.org','shitware.nl','sify.com','singlespouse.com',
+  'sinnlos-mail.de','siteposter.net','skeefmail.com','sky-inbox.com',
+  'slapsfromlastnight.com','slaskpost.se','slave-auctions.net','slipry.net',
+  'slopsbox.com','sluteen.com','smashmail.de','smellfear.com','smoothmail.com',
+  'snkmail.com','sofimail.com','sofort-mail.de','sogetthis.com','soisz.com',
+  'solvemail.info','soodmail.com','soopachina.com','spam.com','spam.la',
+  'spam.su','spam4.me','spamail.de','spambin.com','spambob.com',
+  'spambob.net','spambob.org','spambog.com','spambog.de','spambog.ru',
+  'spambox.info','spambox.irishspringrealty.com','spambox.org','spambox.us',
+  'spamcannon.com','spamcannon.net','spamcero.com','spamcon.org','spamcorptastic.com',
+  'spamcowboy.com','spamcowboy.net','spamcowboy.org','spamday.com','spamdecoy.net',
+  'spame.com','spamex.com','spamfighter.cf','spamfighter.ga','spamfighter.gq',
+  'spamfighter.ml','spamfighter.tk','spamfree.eu','spamfree24.de','spamfree24.eu',
+  'spamfree24.info','spamfree24.net','spamfree24.org','spamgob.com','spamgoes.in',
+  'spamgourmet.com','spamgourmet.net','spamgourmet.org','spamgrap.de','spamhai.com',
+  'spamherelots.com','spamhereplease.com','spamhole.com','spamify.com','spaminator.de',
+  'spamkill.info','spaml.com','spaml.de','spammotel.com','spammy.de',
+  'spamnmorespam.com','spamoff.de','spampoison.com','spamspot.com','spamthis.co.uk',
+  'spamthisplease.com','spamtrap.ro','spamtroll.net','speakasy.net','spiffbox.com',
+  'splyh.com','spnunlimited.com','spoofmail.de','spread.pub','spybox.de',
+  'startkeys.com','stealth.nl','stinkefinger.net','stop-my-spam.cf','stop-my-spam.ga',
+  'stop-my-spam.ml','stop-my-spam.tk','stuffmail.de','super-auswahl.de','supergreatmail.com',
+  'supermailer.jp','superrito.com','superstachel.de','suremail.info','sweetxxx.de',
+  'swift-mail.com','swissmail.net','swissmail.org','tafmail.com','tagyourself.com',
+  'talkinator.com','techemail.com','tempalias.com','tempe-mail.com','tempail.com',
+  'tempemail.co.za','tempemail.com','tempemail.net','tempinbox.co.uk','tempinbox.com',
+  'tempmail.co','tempmail.de','tempmail.eu','tempmail.it','tempmail.org',
+  'tempmail.us','tempmail2.com','tempr.email','temptmail.com','temporamail.com',
+  'temporarioemail.com.br','temporaryemail.net','temporaryemail.us','temporaryinbox.com',
+  'temporarymailaddress.com','tempthe.net','thankyou2010.com','thc.st','thecloudindex.com',
+  'thelimestones.com','thichanthang.com','thisisnotmyrealemail.com','throam.com',
+  'throwam.com','throwam.net','throwit.tk','throwme.cc','throya.com',
+  'tilien.com','timkassouf.com','tinoza.org','tippspiel.info','tlpn.org',
+  'tmailinator.com','toiea.com','toomail.biz','topranklist.de','tosunkaya.com',
+  'totalvista.com','tradermail.info','trashcanmail.com','trashdevil.com','trashdevil.de',
+  'trashemail.de','trashimail.com','trashmail.app','trashmail.at','trashmail.com',
+  'trashmail.de','trashmail.io','trashmail.me','trashmail.net','trashmail.org',
+  'trashmail.xyz','trashmailer.com','trbvm.com','treeletter.com','trillianpro.com',
+  'tryalert.com','ttirv.net','tukudawet.tk','tumpang.cf','tunxis.com',
+  'turual.com','tweetypie.com','twinmail.de','tyldd.com','uggsrock.com',
+  'uhhu.ru','umail.net','undo.it','unids.com','unimails.com',
+  'upliftnow.com','uplipht.com','uroid.com','useleses.info','userbeam.com',
+  'utiket.us','uu.gl','valemail.net','velocycling.com','vemail.com',
+  'venompen.com','veryrealemail.com','vidchart.com','viditag.com','viewcastmedia.com',
+  'vikingsonly.com','vomoto.com','vpretzl.com','vubby.com','w3internet.co.uk',
+  'walala.org','watch-harry-potter.com','webm4il.info','wee.my','wetrainbayarea.com',
+  'wh4f.org','whatiaas.com','whatpaas.com','whatsaas.com','whyspam.me',
+  'willhackforfood.biz','wilemail.com','winemaven.info','wmail.cf','wronghead.com',
+  'wuzupmail.net','wwwnew.eu','xagloo.co','xagloo.com','xemaps.com',
+  'xents.com','xmaily.com','xoxy.net','xww.ro','yepmail.net',
+  'yodx.ro','yogamaven.com','yopmail.com','yopmail.fr','yopmail.pp.ua',
+  'ypmail.webarnak.fr.eu.org','ysdf.com','yuoia.com','zehnminutenmail.de',
+  'zepp.dk','zippymail.info','zoaxe.com','zoemail.com','zoemail.net',
+  'zoemail.org','zomg.inf','zxcv.com','zxcvbnm.com','zzz.com',
+]);
+
+// ─── DOM helpers ─────────────────────────────────────────────────────────────
+function show(id) { document.getElementById(id).classList.remove('hidden'); }
+function hide(id) { document.getElementById(id).classList.add('hidden'); }
+function setText(id, val) { document.getElementById(id).textContent = val; }
+
+// ─── File handling ────────────────────────────────────────────────────────────
+function onDragOver(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.add('border-blue-500','bg-blue-50','scale-[1.01]');
+}
+function onDragLeave() {
+  document.getElementById('dropZone').classList.remove('border-blue-500','bg-blue-50','scale-[1.01]');
+}
+function onDrop(e) {
+  e.preventDefault();
+  onDragLeave();
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+}
+function onFileChange(e) {
+  const file = e.target.files[0];
+  if (file) handleFile(file);
+}
+
+function handleFile(file) {
+  if (!file.name.endsWith('.csv') && !file.name.endsWith('.txt')) {
+    showError('Please upload a .csv or .txt file');
+    return;
+  }
+
+  if (file.name.endsWith('.txt')) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const list = (e.target.result || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      allEmails = list;
+      columnOptions = [];
+      showFileReady(file.name, list.length, []);
+    };
+    reader.readAsText(file);
+    return;
+  }
+
+  Papa.parse(file, {
+    header: true,
+    skipEmptyLines: true,
+    complete: (res) => {
+      const fields = res.meta.fields || [];
+      parsedRows = res.data;
+      columnOptions = fields;
+      const emailCol = fields.find(f => /email|e-mail|mail/i.test(f)) || fields[0] || '';
+      selectedColumn = emailCol;
+      const list = parsedRows.map(r => (r[emailCol] || '').trim()).filter(Boolean);
+      allEmails = list;
+      showFileReady(file.name, list.length, fields);
+    },
+    error: (err) => showError('CSV parse error: ' + err.message),
+  });
+}
+
+function onColumnChange() {
+  selectedColumn = document.getElementById('colSelector').value;
+  const list = parsedRows.map(r => (r[selectedColumn] || '').trim()).filter(Boolean);
+  allEmails = list;
+  setText('fileCount', list.length.toLocaleString() + ' email addresses detected');
+  document.getElementById('startBtn').textContent =
+    '🚀 Start Verification · ' + list.length.toLocaleString() + ' emails';
+}
+
+function showFileReady(name, count, cols) {
+  hide('dropZone');
+  show('fileInfo');
+  setText('fileName', name);
+  setText('fileCount', count.toLocaleString() + ' email addresses detected');
+  document.getElementById('startBtn').textContent =
+    '🚀 Start Verification · ' + count.toLocaleString() + ' emails';
+
+  const colWrap = document.getElementById('colSelectorWrap');
+  const colSel  = document.getElementById('colSelector');
+  if (cols.length > 1) {
+    colSel.innerHTML = cols.map(c => `<option value="${c}">${c}</option>`).join('');
+    colSel.value = selectedColumn;
+    colWrap.classList.remove('hidden');
+  } else {
+    colWrap.classList.add('hidden');
+  }
+}
+
+// ─── Verification ─────────────────────────────────────────────────────────────
+function isValidSyntax(email) {
+  return /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,}$/.test(email);
+}
+
+function isDisposable(domain) {
+  return DISPOSABLE_DOMAINS.has(domain.toLowerCase());
+}
+
+async function checkMx(domain) {
+  if (mxCache[domain] !== undefined) return mxCache[domain];
+  try {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`, {
+      headers: { 'Accept': 'application/dns-json' },
+    });
+    if (!r.ok) { mxCache[domain] = null; return null; }
+    const d = await r.json();
+    const has = d.Status === 0 && Array.isArray(d.Answer) && d.Answer.length > 0;
+    mxCache[domain] = has;
+    return has;
+  } catch {
+    mxCache[domain] = null;
+    return null;
+  }
+}
+
+async function verifyEmail(email) {
+  const e = email.trim().toLowerCase();
+  if (!isValidSyntax(e)) return { email: e, status: 'invalid', detail: 'Invalid email syntax' };
+  const domain = e.split('@')[1];
+  if (isDisposable(domain)) return { email: e, status: 'disposable', detail: 'Disposable / temporary email provider' };
+  const mx = await checkMx(domain);
+  if (mx === false) return { email: e, status: 'invalid', detail: 'No MX records found for domain' };
+  if (mx === null)  return { email: e, status: 'unknown',  detail: 'DNS lookup failed — could not verify domain' };
+  return { email: e, status: 'valid', detail: 'Syntax valid · MX record found · Not disposable' };
+}
+
+async function startVerification() {
+  if (!allEmails.length) return;
+
+  // Reset
+  allResults = [];
+  currentFilter = 'all';
+  currentPage = 1;
+  hide('uploadCard');
+  hide('features');
+  hide('resultsCard');
+  hide('errorBanner');
+  show('statsRow');
+  show('progressCard');
+
+  const stats = { total: allEmails.length, valid: 0, invalid: 0, disposable: 0, unknown: 0 };
+  updateStats(stats);
+
+  const CONCURRENCY = 50;
+  let index = 0;
+  let done = 0;
+
+  function updateUI() {
+    done++;
+    const pct = Math.round((done / allEmails.length) * 100);
+    document.getElementById('progressBar').style.width = pct + '%';
+    setText('progressPct', pct + '%');
+    setText('progressCount', done.toLocaleString() + ' / ' + allEmails.length.toLocaleString());
+    setText('progressMsg', done < allEmails.length ? 'Checking syntax and MX records…' : 'Finalising…');
+    updateStats(stats);
+  }
+
+  async function worker() {
+    while (index < allEmails.length) {
+      const email = allEmails[index++];
+      try {
+        const result = await verifyEmail(email);
+        allResults.push(result);
+        stats[result.status]++;
+      } catch {
+        allResults.push({ email, status: 'unknown', detail: 'Unexpected error' });
+        stats.unknown++;
+      }
+      updateUI();
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(CONCURRENCY, allEmails.length) }, worker);
+  await Promise.all(workers);
+
+  // Done
+  hide('progressCard');
+  show('resultsCard');
+  setFilter('all');
+  renderFilterTabs(stats);
+}
+
+function updateStats(s) {
+  setText('statTotal',      s.total.toLocaleString());
+  setText('statValid',      s.valid.toLocaleString());
+  setText('statInvalid',    s.invalid.toLocaleString());
+  setText('statDisposable', s.disposable.toLocaleString());
+  setText('statUnknown',    s.unknown.toLocaleString());
+}
+
+// ─── Results & Filters ───────────────────────────────────────────────────────
+const STATUS_CONFIG = {
+  valid:      { cls: 'bg-emerald-100 text-emerald-700', label: '✓ Valid'      },
+  invalid:    { cls: 'bg-red-100 text-red-700',         label: '✗ Invalid'    },
+  disposable: { cls: 'bg-amber-100 text-amber-700',     label: '⚠ Disposable' },
+  unknown:    { cls: 'bg-gray-100 text-gray-600',       label: '? Unknown'    },
+};
+
+function getFiltered() {
+  if (currentFilter === 'all') return allResults;
+  return allResults.filter(r => r.status === currentFilter);
+}
+
+function renderFilterTabs(stats) {
+  const counts = {
+    all:        allResults.length,
+    valid:      stats.valid,
+    invalid:    stats.invalid,
+    disposable: stats.disposable,
+    unknown:    stats.unknown,
+  };
+  const labels = {
+    all: 'All', valid: '✓ Valid', invalid: '✗ Invalid', disposable: '⚠ Disposable', unknown: '? Unknown',
+  };
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    const f = btn.dataset.filter;
+    btn.textContent = labels[f] + ' (' + (counts[f] || 0).toLocaleString() + ')';
+  });
+}
+
+function setFilter(f) {
+  currentFilter = f;
+  currentPage = 1;
+  document.querySelectorAll('.filter-btn').forEach(btn => {
+    const active = btn.dataset.filter === f;
+    btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ' +
+      (active ? 'bg-blue-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200');
+  });
+  renderTable();
+}
+
+function renderTable() {
+  const filtered = getFiltered();
+  const total    = filtered.length;
+  const pages    = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  if (currentPage > pages) currentPage = pages;
+
+  const slice = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const tbody = document.getElementById('tableBody');
+
+  if (slice.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="px-6 py-12 text-center text-gray-400">No results for this filter</td></tr>`;
+  } else {
+    tbody.innerHTML = slice.map((row, i) => {
+      const cfg = STATUS_CONFIG[row.status] || STATUS_CONFIG.unknown;
+      const rowNum = (currentPage - 1) * PAGE_SIZE + i + 1;
+      return `<tr class="hover:bg-gray-50 transition-colors">
+        <td class="px-6 py-3 text-gray-400 tabular-nums">${rowNum}</td>
+        <td class="px-6 py-3 mono text-gray-900 text-xs">${escHtml(row.email)}</td>
+        <td class="px-6 py-3"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${cfg.cls}">${cfg.label}</span></td>
+        <td class="px-6 py-3 text-gray-500 text-xs">${escHtml(row.detail)}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  // Pagination
+  setText('paginationInfo',
+    `Showing ${Math.min((currentPage-1)*PAGE_SIZE+1, total)}–${Math.min(currentPage*PAGE_SIZE, total)} of ${total.toLocaleString()} results`
+  );
+  setText('pageLabel', currentPage + ' / ' + pages);
+  document.getElementById('btnPrev').disabled = currentPage <= 1;
+  document.getElementById('btnNext').disabled = currentPage >= pages;
+  document.getElementById('paginationRow').style.display = pages > 1 ? '' : 'none';
+}
+
+function changePage(dir) {
+  const filtered = getFiltered();
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  currentPage = Math.max(1, Math.min(pages, currentPage + dir));
+  renderTable();
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─── CSV Download ─────────────────────────────────────────────────────────────
+function downloadCSV() {
+  const filtered = getFiltered();
+  const header   = 'email,status,detail\n';
+  const rows     = filtered.map(r =>
+    `${JSON.stringify(r.email)},${r.status},${JSON.stringify(r.detail)}`
+  ).join('\n');
+  const blob = new Blob([header + rows], { type: 'text/csv' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = `bulkverify-${currentFilter}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ─── Error / Reset ────────────────────────────────────────────────────────────
+function showError(msg) {
+  setText('errorMsg', msg);
+  show('errorBanner');
+}
+
+function resetTool() {
+  allEmails = []; allResults = []; parsedRows = []; columnOptions = [];
+  currentFilter = 'all'; currentPage = 1;
+  hide('statsRow'); hide('progressCard'); hide('resultsCard'); hide('errorBanner');
+  show('uploadCard'); show('features');
+  hide('fileInfo');
+  show('dropZone');
+  document.getElementById('fileInput').value = '';
+  document.getElementById('progressBar').style.width = '0%';
+  setText('progressPct', '0%');
+  setText('progressCount', '0 / 0');
+}
+</script>
+</body>
+</html>
