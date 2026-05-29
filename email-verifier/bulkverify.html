@@ -29,6 +29,7 @@
       <div class="hidden md:flex items-center gap-5 text-xs text-blue-200 font-medium">
         <span>✓ Syntax Validation</span>
         <span>✓ MX Record Check</span>
+        <span>✓ SPF &amp; DMARC Check</span>
         <span>✓ Disposable Detection</span>
         <span>✓ Up to 200K emails</span>
       </div>
@@ -52,7 +53,7 @@
     </div>
 
     <!-- ── Stats Cards (hidden until processing) ── -->
-    <div id="statsRow" class="hidden grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4 fade-in">
+    <div id="statsRow" class="hidden grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-3 fade-in">
       <div class="rounded-2xl border bg-blue-50 border-blue-200 text-blue-800 p-4 shadow-sm">
         <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">📧</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Total</span></div>
         <div id="statTotal" class="text-3xl font-bold tabular-nums">0</div>
@@ -72,6 +73,14 @@
       <div class="rounded-2xl border bg-gray-50 border-gray-200 text-gray-700 p-4 shadow-sm">
         <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">❓</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">Unknown</span></div>
         <div id="statUnknown" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border bg-violet-50 border-violet-200 text-violet-800 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">🛡️</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">SPF Pass</span></div>
+        <div id="statSpf" class="text-3xl font-bold tabular-nums">0</div>
+      </div>
+      <div class="rounded-2xl border bg-indigo-50 border-indigo-200 text-indigo-800 p-4 shadow-sm">
+        <div class="flex items-center gap-1.5 mb-2"><span class="text-lg">🔒</span><span class="text-xs font-semibold uppercase tracking-wide opacity-70">DMARC Pass</span></div>
+        <div id="statDmarc" class="text-3xl font-bold tabular-nums">0</div>
       </div>
     </div>
 
@@ -169,10 +178,12 @@
         <table class="w-full text-sm">
           <thead class="bg-gray-50 text-gray-500 uppercase text-xs tracking-wide">
             <tr>
-              <th class="px-6 py-3 text-left w-12">#</th>
-              <th class="px-6 py-3 text-left">Email Address</th>
-              <th class="px-6 py-3 text-left w-36">Status</th>
-              <th class="px-6 py-3 text-left">Details</th>
+              <th class="px-4 py-3 text-left w-10">#</th>
+              <th class="px-4 py-3 text-left">Email Address</th>
+              <th class="px-4 py-3 text-left w-32">Status</th>
+              <th class="px-4 py-3 text-left w-24">SPF</th>
+              <th class="px-4 py-3 text-left w-24">DMARC</th>
+              <th class="px-4 py-3 text-left">Details</th>
             </tr>
           </thead>
           <tbody id="tableBody" class="divide-y divide-gray-100"></tbody>
@@ -207,6 +218,16 @@
         <h3 class="font-semibold text-gray-900 mb-1.5">Disposable Detection</h3>
         <p class="text-gray-500 text-sm leading-relaxed">Flags temporary email providers like Mailinator, Guerrilla Mail, and 500+ known throwaway domains.</p>
       </div>
+      <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+        <div class="text-3xl mb-3">🛡️</div>
+        <h3 class="font-semibold text-gray-900 mb-1.5">SPF Record Check</h3>
+        <p class="text-gray-500 text-sm leading-relaxed">Checks if the domain publishes an SPF record — the policy that authorizes which servers can send email on its behalf.</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+        <div class="text-3xl mb-3">🔒</div>
+        <h3 class="font-semibold text-gray-900 mb-1.5">DMARC Record Check</h3>
+        <p class="text-gray-500 text-sm leading-relaxed">Verifies the domain has a DMARC policy. Shows the policy level: none, quarantine, or reject.</p>
+      </div>
     </div>
   </main>
 
@@ -224,7 +245,9 @@ const PAGE_SIZE = 100;
 let parsedRows = [];
 let columnOptions = [];
 let selectedColumn = '';
-const mxCache = {};    // domain → true | false | null(unknown)
+const mxCache   = {};  // domain → true | false | null(unknown)
+const spfCache  = {};  // domain → string (record) | false | null
+const dmarcCache = {}; // domain → { policy, record } | false | null
 
 // ─── Disposable email domains (500+ known providers) ─────────────────────────
 const DISPOSABLE_DOMAINS = new Set([
@@ -564,15 +587,57 @@ async function checkMx(domain) {
   }
 }
 
+// SPF: look for TXT record starting with "v=spf1" on the domain
+async function checkSpf(domain) {
+  if (spfCache[domain] !== undefined) return spfCache[domain];
+  try {
+    const { status, answers } = await dnsQuery(domain, 'TXT');
+    if (status === 3) { spfCache[domain] = false; return false; }
+    const spfRecord = answers
+      .map(a => a.data.replace(/^"|"$/g, '').replace(/" "/g, ''))
+      .find(txt => txt.toLowerCase().startsWith('v=spf1'));
+    spfCache[domain] = spfRecord || false;
+    return spfCache[domain];
+  } catch {
+    spfCache[domain] = null;
+    return null;
+  }
+}
+
+// DMARC: look for TXT record at _dmarc.<domain> starting with "v=DMARC1"
+async function checkDmarc(domain) {
+  if (dmarcCache[domain] !== undefined) return dmarcCache[domain];
+  try {
+    const { status, answers } = await dnsQuery(`_dmarc.${domain}`, 'TXT');
+    if (status === 3 || answers.length === 0) { dmarcCache[domain] = false; return false; }
+    const rec = answers
+      .map(a => a.data.replace(/^"|"$/g, '').replace(/" "/g, ''))
+      .find(txt => txt.toLowerCase().startsWith('v=dmarc1'));
+    if (!rec) { dmarcCache[domain] = false; return false; }
+    // Extract policy: p=none | p=quarantine | p=reject
+    const pMatch = rec.match(/p=([a-z]+)/i);
+    const policy = pMatch ? pMatch[1].toLowerCase() : 'none';
+    dmarcCache[domain] = { record: rec, policy };
+    return dmarcCache[domain];
+  } catch {
+    dmarcCache[domain] = null;
+    return null;
+  }
+}
+
 async function verifyEmail(email) {
   const e = email.trim().toLowerCase();
-  if (!isValidSyntax(e)) return { email: e, status: 'invalid', detail: 'Invalid email syntax' };
+  if (!isValidSyntax(e)) return { email: e, status: 'invalid', spf: false, dmarc: false, detail: 'Invalid email syntax' };
   const domain = e.split('@')[1];
-  if (isDisposable(domain)) return { email: e, status: 'disposable', detail: 'Disposable / temporary email provider' };
+  if (isDisposable(domain)) return { email: e, status: 'disposable', spf: false, dmarc: false, detail: 'Disposable / temporary email provider' };
   const mx = await checkMx(domain);
-  if (mx === false) return { email: e, status: 'invalid', detail: 'Domain has no mail server (no MX, A, or AAAA records)' };
-  if (mx === null)  return { email: e, status: 'unknown',  detail: 'DNS lookup failed — network error or rate limit' };
-  return { email: e, status: 'valid', detail: 'Syntax valid · Domain accepts email · Not disposable' };
+  if (mx === false) return { email: e, status: 'invalid', spf: false, dmarc: false, detail: 'Domain has no mail server (no MX, A, or AAAA records)' };
+  if (mx === null)  return { email: e, status: 'unknown',  spf: null,  dmarc: null,  detail: 'DNS lookup failed — network error or rate limit' };
+
+  // Run SPF and DMARC checks in parallel
+  const [spf, dmarc] = await Promise.all([checkSpf(domain), checkDmarc(domain)]);
+
+  return { email: e, status: 'valid', spf, dmarc, detail: 'Syntax valid · Domain accepts email · Not disposable' };
 }
 
 async function startVerification() {
@@ -589,7 +654,7 @@ async function startVerification() {
   show('statsRow');
   show('progressCard');
 
-  const stats = { total: allEmails.length, valid: 0, invalid: 0, disposable: 0, unknown: 0 };
+  const stats = { total: allEmails.length, valid: 0, invalid: 0, disposable: 0, unknown: 0, spf: 0, dmarc: 0 };
   updateStats(stats);
 
   const CONCURRENCY = 50;
@@ -602,7 +667,7 @@ async function startVerification() {
     document.getElementById('progressBar').style.width = pct + '%';
     setText('progressPct', pct + '%');
     setText('progressCount', done.toLocaleString() + ' / ' + allEmails.length.toLocaleString());
-    setText('progressMsg', done < allEmails.length ? 'Checking syntax and MX records…' : 'Finalising…');
+    setText('progressMsg', done < allEmails.length ? 'Checking syntax, MX, SPF and DMARC records…' : 'Finalising…');
     updateStats(stats);
   }
 
@@ -613,6 +678,8 @@ async function startVerification() {
         const result = await verifyEmail(email);
         allResults.push(result);
         stats[result.status]++;
+        if (result.spf)   stats.spf++;
+        if (result.dmarc) stats.dmarc++;
       } catch {
         allResults.push({ email, status: 'unknown', detail: 'Unexpected error' });
         stats.unknown++;
@@ -637,6 +704,8 @@ function updateStats(s) {
   setText('statInvalid',    s.invalid.toLocaleString());
   setText('statDisposable', s.disposable.toLocaleString());
   setText('statUnknown',    s.unknown.toLocaleString());
+  setText('statSpf',        s.spf.toLocaleString());
+  setText('statDmarc',      s.dmarc.toLocaleString());
 }
 
 // ─── Results & Filters ───────────────────────────────────────────────────────
@@ -680,6 +749,31 @@ function setFilter(f) {
   renderTable();
 }
 
+function spfBadgeHtml(spf) {
+  if (spf === null)  return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-500">? Unknown</span>`;
+  if (spf === false) return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-600">✗ None</span>`;
+  // Parse SPF qualifier: ~all (softfail), -all (fail), +all (pass), ?all (neutral)
+  const qualifier = (spf.match(/([~\-+?])all/i) || [])[1] || '~';
+  const qualMap = { '-': ['bg-emerald-100 text-emerald-700', '✓ Strict'],
+                    '~': ['bg-blue-100 text-blue-700',    '~ Soft'],
+                    '+': ['bg-amber-100 text-amber-700',  '+ Allow'],
+                    '?': ['bg-gray-100 text-gray-600',    '? Neutral'] };
+  const [cls, lbl] = qualMap[qualifier] || qualMap['~'];
+  return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${cls}" title="${escHtml(spf)}">${lbl}</span>`;
+}
+
+function dmarcBadgeHtml(dmarc) {
+  if (dmarc === null)  return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-500">? Unknown</span>`;
+  if (dmarc === false) return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-600">✗ None</span>`;
+  const policyMap = {
+    'none':       ['bg-amber-100 text-amber-700', 'None'],
+    'quarantine': ['bg-blue-100 text-blue-700',   'Quarantine'],
+    'reject':     ['bg-emerald-100 text-emerald-700', 'Reject'],
+  };
+  const [cls, lbl] = policyMap[dmarc.policy] || ['bg-gray-100 text-gray-600', dmarc.policy];
+  return `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${cls}" title="${escHtml(dmarc.record)}">🔒 ${lbl}</span>`;
+}
+
 function renderTable() {
   const filtered = getFiltered();
   const total    = filtered.length;
@@ -693,13 +787,17 @@ function renderTable() {
     tbody.innerHTML = `<tr><td colspan="4" class="px-6 py-12 text-center text-gray-400">No results for this filter</td></tr>`;
   } else {
     tbody.innerHTML = slice.map((row, i) => {
-      const cfg = STATUS_CONFIG[row.status] || STATUS_CONFIG.unknown;
+      const cfg    = STATUS_CONFIG[row.status] || STATUS_CONFIG.unknown;
       const rowNum = (currentPage - 1) * PAGE_SIZE + i + 1;
+      const spfBadge  = spfBadgeHtml(row.spf);
+      const dmarcBadge = dmarcBadgeHtml(row.dmarc);
       return `<tr class="hover:bg-gray-50 transition-colors">
-        <td class="px-6 py-3 text-gray-400 tabular-nums">${rowNum}</td>
-        <td class="px-6 py-3 mono text-gray-900 text-xs">${escHtml(row.email)}</td>
-        <td class="px-6 py-3"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${cfg.cls}">${cfg.label}</span></td>
-        <td class="px-6 py-3 text-gray-500 text-xs">${escHtml(row.detail)}</td>
+        <td class="px-4 py-3 text-gray-400 tabular-nums">${rowNum}</td>
+        <td class="px-4 py-3 mono text-gray-900 text-xs">${escHtml(row.email)}</td>
+        <td class="px-4 py-3"><span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${cfg.cls}">${cfg.label}</span></td>
+        <td class="px-4 py-3">${spfBadge}</td>
+        <td class="px-4 py-3">${dmarcBadge}</td>
+        <td class="px-4 py-3 text-gray-500 text-xs">${escHtml(row.detail)}</td>
       </tr>`;
     }).join('');
   }
@@ -728,10 +826,14 @@ function escHtml(s) {
 // ─── CSV Download ─────────────────────────────────────────────────────────────
 function downloadCSV() {
   const filtered = getFiltered();
-  const header   = 'email,status,detail\n';
-  const rows     = filtered.map(r =>
-    `${JSON.stringify(r.email)},${r.status},${JSON.stringify(r.detail)}`
-  ).join('\n');
+  const header   = 'email,status,spf_record,spf_policy,dmarc_record,dmarc_policy,detail\n';
+  const rows     = filtered.map(r => {
+    const spfRec  = r.spf  ? r.spf  : '';
+    const spfPol  = r.spf  ? ((r.spf.match(/([~\-+?])all/i) || [])[1] || '~') + 'all' : 'none';
+    const dmarcRec = r.dmarc ? r.dmarc.record  : '';
+    const dmarcPol = r.dmarc ? r.dmarc.policy  : 'none';
+    return `${JSON.stringify(r.email)},${r.status},${JSON.stringify(spfRec)},${spfPol},${JSON.stringify(dmarcRec)},${dmarcPol},${JSON.stringify(r.detail)}`;
+  }).join('\n');
   const blob = new Blob([header + rows], { type: 'text/csv' });
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement('a');
