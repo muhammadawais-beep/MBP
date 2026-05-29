@@ -516,17 +516,48 @@ function isDisposable(domain) {
   return DISPOSABLE_DOMAINS.has(domain.toLowerCase());
 }
 
+async function dnsQuery(domain, type) {
+  const r = await fetch(
+    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${type}`,
+    { headers: { 'Accept': 'application/dns-json' } }
+  );
+  if (!r.ok) return { status: -1, answers: [] };
+  const d = await r.json();
+  return {
+    status:  d.Status,               // 0=ok, 3=NXDOMAIN
+    answers: d.Answer || [],
+  };
+}
+
 async function checkMx(domain) {
   if (mxCache[domain] !== undefined) return mxCache[domain];
   try {
-    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=MX`, {
-      headers: { 'Accept': 'application/dns-json' },
-    });
-    if (!r.ok) { mxCache[domain] = null; return null; }
-    const d = await r.json();
-    const has = d.Status === 0 && Array.isArray(d.Answer) && d.Answer.length > 0;
-    mxCache[domain] = has;
-    return has;
+    // Step 1: MX record lookup
+    const mx = await dnsQuery(domain, 'MX');
+
+    // Domain does not exist at all
+    if (mx.status === 3) { mxCache[domain] = false; return false; }
+
+    // MX records found — domain can receive email
+    if (mx.status === 0 && mx.answers.length > 0) {
+      mxCache[domain] = true; return true;
+    }
+
+    // No MX records — RFC 5321 allows A/AAAA record fallback for mail delivery
+    // Many company domains do this (e.g. small businesses, internal domains)
+    const a = await dnsQuery(domain, 'A');
+    if (a.status === 0 && a.answers.length > 0) {
+      mxCache[domain] = true; return true;   // valid via A-record fallback
+    }
+
+    // Also check AAAA (IPv6) as final fallback
+    const aaaa = await dnsQuery(domain, 'AAAA');
+    if (aaaa.status === 0 && aaaa.answers.length > 0) {
+      mxCache[domain] = true; return true;
+    }
+
+    // Domain exists in DNS but has no mail infrastructure at all
+    mxCache[domain] = false; return false;
   } catch {
     mxCache[domain] = null;
     return null;
@@ -539,9 +570,9 @@ async function verifyEmail(email) {
   const domain = e.split('@')[1];
   if (isDisposable(domain)) return { email: e, status: 'disposable', detail: 'Disposable / temporary email provider' };
   const mx = await checkMx(domain);
-  if (mx === false) return { email: e, status: 'invalid', detail: 'No MX records found for domain' };
-  if (mx === null)  return { email: e, status: 'unknown',  detail: 'DNS lookup failed — could not verify domain' };
-  return { email: e, status: 'valid', detail: 'Syntax valid · MX record found · Not disposable' };
+  if (mx === false) return { email: e, status: 'invalid', detail: 'Domain has no mail server (no MX, A, or AAAA records)' };
+  if (mx === null)  return { email: e, status: 'unknown',  detail: 'DNS lookup failed — network error or rate limit' };
+  return { email: e, status: 'valid', detail: 'Syntax valid · Domain accepts email · Not disposable' };
 }
 
 async function startVerification() {
